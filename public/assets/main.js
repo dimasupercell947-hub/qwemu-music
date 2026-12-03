@@ -132,6 +132,7 @@ function pageContent() {
   if (state.page === 'profile') return `<div class="page-head"><div><div class="eyebrow">ACCOUNT</div><h1 class="page-title">Профиль</h1></div></div>${state.user ? `<section class="surface"><h2>${escapeHtml(state.user.displayName)}</h2><p class="muted">@${escapeHtml(state.user.username)} · ${escapeHtml(state.user.email||'Почта не указана')}</p><form id="profile-edit-form" class="form-grid"><label>Отображаемое имя<input name="displayName" required minlength="2" maxlength="32" value="${escapeHtml(state.user.displayName)}"></label><label>Email<input name="email" type="email" maxlength="160" value="${escapeHtml(state.user.email||'')}"></label><button class="primary-button" type="submit">Сохранить профиль</button></form><button class="secondary-button" data-action="logout">Выйти</button></section>` : `<div class="empty-state"><b>Ты используешь локальный режим</b>Войди в аккаунт, чтобы сохранять плейлисты и настройки в веб-версии.<br><br><button class="primary-button" data-action="open-auth">Войти или зарегистрироваться</button></div>`}`;
   return '';
 }
+let mediaSessionMetadataId = null;
 function updateMediaSession() {
   if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
   const session = navigator.mediaSession;
@@ -139,9 +140,13 @@ function updateMediaSession() {
   const status = audio.getStatus();
   try {
     session.playbackState = status.playing ? 'playing' : (state.currentId ? 'paused' : 'none');
-    session.metadata = current && typeof MediaMetadata !== 'undefined'
-      ? new MediaMetadata({ title: current.title, artist: current.artist, album: current.album })
-      : null;
+    const currentId = current?.id ?? null;
+    if (currentId !== mediaSessionMetadataId) {
+      session.metadata = current && typeof MediaMetadata !== 'undefined'
+        ? new MediaMetadata({ title: current.title, artist: current.artist, album: current.album })
+        : null;
+      mediaSessionMetadataId = currentId;
+    }
     if (current && status.duration > 0 && typeof session.setPositionState === 'function') {
       session.setPositionState({ duration: status.duration, playbackRate: $('#audio').playbackRate || 1, position: Math.min(status.position, status.duration) });
     }
@@ -342,7 +347,14 @@ async function playTrack(id) {
   try {
     await audio.play(track);
     if (requestId !== state.playRequestId) return;
-    state.currentId = id; render();
+    state.currentId = id;
+    const duration = audio.getStatus().duration;
+    if (Number.isFinite(duration) && duration > 0) {
+      track.duration = duration;
+      void library.putMany([track]).catch(error => toast('Не удалось сохранить длительность трека: ' + error.message));
+    }
+    $('#duration').textContent = formatTime(duration);
+    render();
   } catch (error) {
     if (requestId !== state.playRequestId) return;
     audio.stop(); state.currentId = null; render();
@@ -540,7 +552,7 @@ $('#volume').addEventListener('input', event => { audio.setVolume(event.target.v
 $('#volume').addEventListener('change', () => persistCloud('settings', state.settings));
 $('#mute').addEventListener('click', () => { const muted=!$('#audio').muted; $('#audio').muted=muted; $('#mute').textContent=muted?'×':'◖))'; $('#mute').setAttribute('aria-label',muted?'Включить звук':'Отключить звук'); });
 audio.on('timeupdate', () => { const status=audio.getStatus(); $('#seek').value=String(status.duration?status.position/status.duration*1000:0); $('#elapsed').textContent=formatTime(status.position); $('#duration').textContent=formatTime(status.duration); updateMediaSession(); });
-audio.on('loadedmetadata', () => { const track=state.tracks.find(item=>item.id===state.currentId); if(track){track.duration=audio.getStatus().duration; void library.putMany([track]).catch(()=>{});} render(); });
+audio.on('loadedmetadata', () => { const status=audio.getStatus(); $('#duration').textContent=formatTime(status.duration); });
 audio.on('play', render); audio.on('pause', render);
 audio.on('ended', () => { if (currentQueueTracks().length > 1) advance(1); else { state.currentId=null; audio.stop(); render(); } });
 audio.on('error', () => toast('Браузер не смог декодировать этот файл. Попробуй другой формат.'));
@@ -549,7 +561,7 @@ window.addEventListener('pagehide', () => {
   state.playRequestId += 1;
   audio.destroy();
   if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
-    try { navigator.mediaSession.playbackState = 'none'; } catch (_) {}
+    try { navigator.mediaSession.playbackState = 'none'; navigator.mediaSession.metadata = null; mediaSessionMetadataId = null; } catch (_) {}
     for (const action of ['play','pause','stop','previoustrack','nexttrack','seekbackward','seekforward','seekto']) {
       try { navigator.mediaSession.setActionHandler(action, null); } catch (_) {}
     }

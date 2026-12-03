@@ -10,6 +10,9 @@ assert.match(main, /function currentQueueTracks\(\)[\s\S]*return state\.queueIds
 assert.match(main, /function addToQueue\(id\)[\s\S]*state\.queueIds = \[id\]/, 'Первое добавление должно создать очередь из одного трека');
 assert.match(main, /function configureMediaSession\(\)[\s\S]*setActionHandler/, 'Media Session должен регистрировать системные действия');
 assert.match(main, /seekto: details =>/, 'Media Session должен поддерживать системную перемотку');
+assert.match(main, /state.currentId = id;[\\s\\S]*const duration = audio.getStatus\\(\\)\\.duration;[\\s\\S]*library\\.putMany\\(\\[track\\]\\)/, 'Длительность должна сохраняться после успешной загрузки текущего трека');
+assert.match(main, /audio\\.on\\('loadedmetadata', \\(\\) => \\{ const status=audio\\.getStatus\\(\\);/, 'loadedmetadata не должен сохранять длительность по устаревшему currentId');
+assert.doesNotMatch(main, /loadedmetadata[^\\n]*library\\.putMany/, 'loadedmetadata handler не должен писать duration в предыдущий трек');
 assert.match(library, /if \(settled\) \{ database\.close\(\); return; \}/, 'Позднее открытие IDB после onblocked должно закрывать соединение');
 assert.match(library, /indexedDB\.open\(DB_NAME, DB_VERSION\)/); assert.match(library, /createObjectStore\(STORE, \{ keyPath: 'id' \}\)/); assert.match(library, /objectStore\(STORE\)\.put\(record\)/); assert.match(library, /objectStore\(STORE\)\.delete\(id\)/);
 assert.match(css, /\.queue-dialog/);
