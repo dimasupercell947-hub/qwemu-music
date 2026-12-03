@@ -16,6 +16,7 @@
       <a class="brand" href="#home" aria-label="QWEMU MUSIC — главная"><span class="brand-mark">Q</span><span><b>QWEMU</b><small>MUSIC · WEB</small></span></a>
       <nav class="nav-list">
         <button class="nav-item active" data-page="home"><span aria-hidden="true">⌂</span>Главная</button>
+        <button class="nav-item" data-page="search"><span aria-hidden="true">⌕</span>Поиск</button>
         <button class="nav-item" data-page="library"><span aria-hidden="true">♫</span>Медиатека</button>
         <button class="nav-item" data-page="playlists"><span aria-hidden="true">▤</span>Плейлисты</button>
         <button class="nav-item" data-page="favorites"><span aria-hidden="true">♥</span>Избранное</button>
@@ -25,8 +26,8 @@
 
     <main class="main-area">
       <header class="topbar">
-        <div class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Поиск по загруженным трекам" autocomplete="off" aria-label="Поиск по медиатеке"><kbd>Ctrl K</kbd></div>
-        <div class="top-actions"><span class="edition-label">WEB EDITION · 1.4.0</span><button id="account-button" class="account-button" type="button">Войти</button></div>
+        <div class="search-wrap"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Поиск по медиатеке" autocomplete="off" aria-label="Поиск по медиатеке"><kbd>Ctrl K</kbd></div>
+        <div class="top-actions"><span class="edition-label">WEB EDITION · 1.5.0</span><button id="account-button" class="account-button" type="button">Войти</button></div>
       </header>
       <section id="view" class="view" aria-live="polite"></section>
     </main>
@@ -34,10 +35,12 @@
 
   <section class="player" aria-label="Музыкальный плеер">
     <div class="now-playing"><div id="cover" class="cover-placeholder">Q</div><div class="track-copy"><b id="player-title">Ничего не воспроизводится</b><span id="player-artist">Добавь аудиофайлы из своей коллекции</span></div></div>
-    <div class="transport"><div class="transport-buttons"><button id="prev" class="icon-button" type="button" aria-label="Предыдущий трек" title="Предыдущий">|◀</button><button id="stop" class="icon-button" type="button" aria-label="Остановить" title="Остановить">■</button><button id="play" class="play-button" type="button" aria-label="Воспроизвести" title="Воспроизвести">▶</button><button id="next" class="icon-button" type="button" aria-label="Следующий трек" title="Следующий">▶|</button><button id="repeat" class="icon-button" type="button" aria-label="Включить повтор" title="Повтор">↻</button></div><div class="timeline"><span id="elapsed">0:00</span><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Позиция воспроизведения"><span id="duration">0:00</span></div></div>
+    <div class="transport"><div class="transport-buttons"><button id="prev" class="icon-button" type="button" aria-label="Предыдущий трек" title="Предыдущий">|◀</button><button id="stop" class="icon-button" type="button" aria-label="Остановить" title="Остановить">■</button><button id="play" class="play-button" type="button" aria-label="Воспроизвести" title="Воспроизвести">▶</button><button id="next" class="icon-button" type="button" aria-label="Следующий трек" title="Следующий">▶|</button><button id="repeat" class="icon-button" type="button" aria-label="Включить повтор" title="Повтор">↻</button><button id="shuffle" class="icon-button" type="button" aria-label="Включить перемешивание" aria-pressed="false" title="Перемешать">⇄</button><button id="queue-toggle" class="icon-button" type="button" aria-label="Открыть очередь" title="Очередь">☷</button></div><div class="timeline"><span id="elapsed">0:00</span><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Позиция воспроизведения"><span id="duration">0:00</span></div></div>
     <div class="volume-control"><button id="mute" class="icon-button" type="button" aria-label="Отключить звук" title="Отключить звук">◖))</button><input id="volume" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="Громкость"></div>
     <audio id="audio" preload="metadata"></audio>
   </section>
+
+  <dialog id="queue-dialog" class="queue-dialog" aria-labelledby="queue-title"><div class="queue-dialog-content"><div class="queue-heading"><div><div class="eyebrow">NOW PLAYING</div><h2 id="queue-title">Очередь</h2></div><button type="button" class="dialog-close" data-action="close-queue" aria-label="Закрыть очередь">×</button></div><div id="queue-list" class="queue-content"></div></div></dialog>
 
   <dialog id="auth-dialog" class="dialog-card">
     <form id="auth-form" method="dialog" class="dialog-content">

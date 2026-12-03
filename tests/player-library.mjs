@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+const pkg = JSON.parse(read('package.json')); const html = read('public/index.html'); const main = read('public/assets/main.js'); const library = read('public/assets/library-adapter.js'); const css = read('public/assets/app.css');
+assert.equal(pkg.version, '1.5.0');
+assert.match(html, /data-page="search"/); assert.match(html, /id="shuffle"/); assert.match(html, /id="queue-toggle"/); assert.match(html, /id="queue-dialog"/);
+assert.match(main, /new LocalLibraryAdapter\(\)/); assert.match(main, /library\.putMany\(addedTracks\)/); assert.match(main, /library\.list\(\)/); assert.match(main, /function addToQueue\(/); assert.match(main, /function removeTrack\(/); assert.match(main, /function renderQueue\(/); assert.match(main, /state\.shuffle/);
+assert.match(library, /indexedDB\.open\(DB_NAME, DB_VERSION\)/); assert.match(library, /createObjectStore\(STORE, \{ keyPath: 'id' \}\)/); assert.match(library, /objectStore\(STORE\)\.put\(record\)/); assert.match(library, /objectStore\(STORE\)\.delete\(id\)/);
+assert.match(css, /\.queue-dialog/);
+console.log('QWEMU Web 1.5.0 local library/player static regression checks: PASS');

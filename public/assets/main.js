@@ -4,6 +4,7 @@ import { AuthAdapter } from './auth-adapter.js';
 import { BrowserAudioAdapter } from './audio-adapter.js';
 import { fingerprintFile } from './file-fingerprint.js';
 import { CloudWriteQueue } from './cloud-write-queue.js';
+import { LocalLibraryAdapter } from './library-adapter.js';
 
 const $ = selector => document.querySelector(selector);
 const storage = new StorageAdapter();
@@ -11,6 +12,8 @@ const api = new ApiAdapter();
 const auth = new AuthAdapter(api);
 const audio = new BrowserAudioAdapter($('#audio'));
 const cloudWrites = new CloudWriteQueue();
+const library = new LocalLibraryAdapter();
+let libraryRestorePromise = Promise.resolve();
 const savedFavorites=storage.read('favorites', []);
 const savedPlaylists=storage.read('playlists', []);
 const savedSettings=storage.read('settings', {});
@@ -21,7 +24,7 @@ function normalizeSettings(value) {
   return { theme: validThemes.includes(source.theme)?source.theme:'dark-red', volume:Number.isFinite(volume)?Math.max(0,Math.min(1,volume)):0.8, reducedMotion:source.reducedMotion===true };
 }
 const state = {
-  page: 'home', tracks: [], favorites: Array.isArray(savedFavorites)?savedFavorites.filter(value=>typeof value==='string').slice(0,5000):[],
+  page: 'home', tracks: [], queueIds: [], shuffle: false, favorites: Array.isArray(savedFavorites)?savedFavorites.filter(value=>typeof value==='string').slice(0,5000):[],
   playlists: Array.isArray(savedPlaylists)?savedPlaylists.filter(item=>item&&typeof item.id==='string'&&typeof item.name==='string'&&Array.isArray(item.trackIds)).slice(0,300):[],
   settings: normalizeSettings(savedSettings), settingsRevision: 0, repeat: false,
   currentId: null, playRequestId: 0, search: '', user: null, authMode: 'login', cloudReady: false, cloudLoadId: 0, authTransition: false, activePlaylist: null, toastTimer: null,
@@ -108,17 +111,17 @@ function visibleTracks() {
   return list;
 }
 function renderTracks(list) {
-  if (!list.length) return `<div class="empty-state"><b>Здесь пока пусто</b>Добавь свои аудиофайлы — они останутся в памяти текущей вкладки браузера.<br><br><label class="primary-button file-label">Выбрать аудио<input id="file-input-empty" type="file" accept="audio/*,.mp3,.wav,.flac,.ogg,.m4a,.aac" multiple></label></div>`;
-  return `<div class="track-list">${list.map(track => `<article class="track-row"><div class="track-thumb" aria-hidden="true">♫</div><div class="track-meta"><b>${escapeHtml(track.title)}</b><span>${escapeHtml(track.artist)}${track.duration ? ` · ${formatTime(track.duration)}` : ''}</span></div><div class="row-actions"><button class="small-button" data-action="play-track" data-id="${escapeHtml(track.id)}" aria-label="Воспроизвести ${escapeHtml(track.title)}">▶</button><button class="small-button ${state.favorites.includes(track.id)?'active':''}" data-action="favorite" data-id="${escapeHtml(track.id)}" aria-label="Избранное">♥</button>${state.page==='playlists'&&state.activePlaylist?`<button class="small-button" data-action="remove-playlist-track" data-id="${escapeHtml(track.id)}" aria-label="Убрать из плейлиста">−</button>`:`<button class="small-button" data-action="add-playlist-track" data-id="${escapeHtml(track.id)}" aria-label="Добавить в плейлист">＋</button>`}</div></article>`).join('')}</div>`;
-}
-function librarySummary() {
+  if (!list.length) return `<div class="empty-state"><b>Здесь пока пусто</b>Добавь аудиофайлы в медиатеку. Файлы сохраняются локально в IndexedDB и не отправляются на сервер.<br><br><label class="primary-button file-label">Выбрать аудио<input id="file-input-empty" type="file" accept="audio/*,.mp3,.wav,.flac,.ogg,.m4a,.aac" multiple></label></div>`;
+  return `<div class="track-list">${list.map(track => `<article class="track-row ${state.currentId===track.id?'is-playing':''}"><div class="track-thumb" aria-hidden="true">♫</div><div class="track-meta"><b>${escapeHtml(track.title)}</b><span>${escapeHtml(track.artist)} · ${escapeHtml(track.album)}${track.duration ? ` · ${formatTime(track.duration)}` : ''}</span></div><div class="row-actions"><button class="small-button" data-action="play-track" data-id="${escapeHtml(track.id)}" aria-label="Воспроизвести ${escapeHtml(track.title)}">▶</button><button class="small-button ${state.favorites.includes(track.id)?'active':''}" data-action="favorite" data-id="${escapeHtml(track.id)}" aria-label="Избранное">♥</button><button class="small-button ${state.queueIds.includes(track.id)?'active':''}" data-action="queue-track" data-id="${escapeHtml(track.id)}" aria-label="Добавить в очередь">＋</button>${state.page==='playlists'&&state.activePlaylist?`<button class="small-button" data-action="remove-playlist-track" data-id="${escapeHtml(track.id)}" aria-label="Убрать из плейлиста">−</button>`:`<button class="small-button" data-action="add-playlist-track" data-id="${escapeHtml(track.id)}" aria-label="Добавить в плейлист">≡</button>`}<button class="small-button danger-button" data-action="remove-track" data-id="${escapeHtml(track.id)}" aria-label="Удалить из медиатеки">×</button></div></article>`).join('')}</div>`;
+}function librarySummary() {
   const count = state.tracks.length;
   const duration = state.tracks.reduce((sum, track) => sum + (Number(track.duration) || 0), 0);
   return `<div class="stats-grid"><div class="stat-card"><strong>${count}</strong><span>Треков в этой сессии</span></div><div class="stat-card"><strong>${state.favorites.length}</strong><span>Избранное</span></div><div class="stat-card"><strong>${formatTime(duration)}</strong><span>Известная длительность</span></div></div>`;
 }
 function pageContent() {
-  if (state.page === 'home') return `<section class="hero"><div class="eyebrow">QWEMU MUSIC · INFINITY EVOLUTION</div><h1>Твоя музыка.<br><span style="color:#ff9868">Твои правила.</span></h1><p>Веб-плеер для собственной музыкальной коллекции. Выбирай файлы на устройстве, слушай в браузере и синхронизируй только плейлисты и настройки, если войдёшь в аккаунт.</p><div class="hero-actions"><label class="primary-button file-label">＋ Добавить музыку<input id="file-input-hero" type="file" accept="audio/*,.mp3,.wav,.flac,.ogg,.m4a,.aac" multiple></label><button class="secondary-button" data-page="library">Открыть медиатеку</button></div></section>${librarySummary()}<div class="section-head"><div><h2>Недавно добавленные</h2><p>Файлы, выбранные в этой вкладке браузера</p></div><button class="text-button" data-page="library">Вся медиатека →</button></div>${renderTracks([...state.tracks].slice(-6).reverse())}`;
-  if (state.page === 'library') return `<div class="page-head"><div><div class="eyebrow">YOUR COLLECTION</div><h1 class="page-title">Медиатека</h1><p class="muted">Файлы не отправляются на сервер. После закрытия вкладки их нужно выбрать заново.</p></div><label class="primary-button file-label">＋ Добавить файлы<input id="file-input-library" type="file" accept="audio/*,.mp3,.wav,.flac,.ogg,.m4a,.aac" multiple></label></div>${renderTracks(visibleTracks())}`;
+  if (state.page === 'search') return `<div class="page-head"><div><div class="eyebrow">YOUR MUSIC</div><h1 class="page-title">Поиск</h1><p class="muted">Поиск по названию, исполнителю и альбому в локальной медиатеке.</p></div></div>${state.search.trim() ? renderTracks(visibleTracks()) : '<div class="empty-state"><b>Найди свою музыку</b>Начни вводить запрос в строке поиска сверху.</div>'}`;
+  if (state.page === 'home') return `<section class="hero"><div class="eyebrow">QWEMU MUSIC · INFINITY EVOLUTION</div><h1>Твоя музыка.<br><span style="color:#ff9868">Твои правила.</span></h1><p>Веб-плеер для собственной музыкальной коллекции. Аудиофайлы сохраняются локально в IndexedDB браузера; в облако отправляются только метаданные аккаунта, если включена синхронизация.</p><div class="hero-actions"><label class="primary-button file-label">＋ Добавить музыку<input id="file-input-hero" type="file" accept="audio/*,.mp3,.wav,.flac,.ogg,.m4a,.aac" multiple></label><button class="secondary-button" data-page="library">Открыть медиатеку</button></div></section>${librarySummary()}<div class="section-head"><div><h2>Недавно добавленные</h2><p>Треки, недавно добавленные в локальную медиатеку</p></div><button class="text-button" data-page="library">Вся медиатека →</button></div>${renderTracks([...state.tracks].slice(-6).reverse())}`;
+  if (state.page === 'library') return `<div class="page-head"><div><div class="eyebrow">YOUR COLLECTION</div><h1 class="page-title">Медиатека</h1><p class="muted">Аудиофайлы хранятся локально в IndexedDB и не загружаются на сервер. Очистка данных сайта удалит локальные копии.</p></div><label class="primary-button file-label">＋ Добавить файлы<input id="file-input-library" type="file" accept="audio/*,.mp3,.wav,.flac,.ogg,.m4a,.aac" multiple></label></div>${renderTracks(visibleTracks())}`;
   if (state.page === 'favorites') return `<div class="page-head"><div><div class="eyebrow">YOUR FAVORITES</div><h1 class="page-title">Избранное</h1><p class="muted">Список избранного хранится локально.</p></div></div>${renderTracks(visibleTracks())}`;
   if (state.page === 'playlists') return `<div class="page-head"><div><div class="eyebrow">PERSONAL COLLECTIONS</div><h1 class="page-title">Плейлисты</h1><p class="muted">Создавай подборки из треков, добавленных в текущей сессии.</p></div><button class="primary-button" data-action="create-playlist">＋ Новый плейлист</button></div>${state.activePlaylist ? `<button class="text-button" data-action="back-playlists">← Все плейлисты</button><div class="section-head"><h2>${escapeHtml(state.playlists.find(p=>p.id===state.activePlaylist)?.name||'Плейлист')}</h2></div>${renderTracks(visibleTracks())}` : `<div class="playlist-grid">${state.playlists.map(p=>`<article class="playlist-card"><div class="eyebrow">QWEMU PLAYLIST</div><h3>${escapeHtml(p.name)}</h3><p>${p.trackIds.length} треков · ${escapeHtml(p.description||'Без описания')}</p><button class="secondary-button" data-action="open-playlist" data-id="${escapeHtml(p.id)}">Открыть</button> <button class="small-button" data-action="rename-playlist" data-id="${escapeHtml(p.id)}" aria-label="Переименовать">✎</button> <button class="small-button" data-action="delete-playlist" data-id="${escapeHtml(p.id)}" aria-label="Удалить">×</button></article>`).join('')}</div>${state.playlists.length?'':'<div class="empty-state"><b>Плейлистов ещё нет</b>Создай первую подборку — кнопка находится справа вверху.</div>'}`}`;
   if (state.page === 'settings') {
@@ -131,6 +134,7 @@ function pageContent() {
 }
 function render() {
   $('#view').innerHTML = pageContent();
+  $('#queue-list').innerHTML = renderQueue();
   document.querySelectorAll('[data-page]').forEach(button => button.classList.toggle('active', button.dataset.page === state.page));
   $('#account-button').textContent = state.user ? state.user.displayName : 'Войти';
   $('#account-button').setAttribute('aria-label', state.user ? 'Открыть профиль' : 'Войти в аккаунт');
@@ -140,10 +144,12 @@ function render() {
   $('#cover').textContent = current ? '♫' : 'Q';
   $('#play').textContent = audio.getStatus().playing ? 'Ⅱ' : '▶';
   $('#repeat').classList.toggle('active', state.repeat); $('#repeat').setAttribute('aria-label',state.repeat?'Выключить повтор':'Включить повтор');
+  $('#shuffle').classList.toggle('active', state.shuffle); $('#shuffle').setAttribute('aria-pressed', String(state.shuffle));
+  $('#queue-toggle').setAttribute('aria-label', 'Очередь воспроизведения: ' + currentQueueTracks().length + ' треков');
   $('#play').setAttribute('aria-label', audio.getStatus().playing ? 'Пауза' : 'Воспроизвести');
 }
 function setPage(page) {
-  if (!['home','library','playlists','favorites','settings','profile'].includes(page)) return;
+  if (!['home','search','library','playlists','favorites','settings','profile'].includes(page)) return;
   state.page = page; render();
 }
 function persistCloud(key, value) {
@@ -265,29 +271,34 @@ async function loadCloud() {
   }
 }
 async function addFiles(fileList) {
+  await libraryRestorePromise;
   const selected = [...(fileList || [])].filter(file => file instanceof File && (file.type.startsWith('audio/') || /\.(mp3|wav|flac|ogg|oga|m4a|aac|aiff)$/i.test(file.name)));
   if (selected.length > 500) { toast('За один импорт можно добавить не более 500 файлов.'); return; }
   if (!selected.length) { toast('Не найдено поддерживаемых аудиофайлов.'); return; }
-  const files=selected.filter(file=>file.size>0 && file.size<=512*1024*1024);
-  const alreadyUsed=state.tracks.reduce((sum,track)=>sum+(Number(track.size)||0),0);
-  const remainingBytes=Math.max(0,2*1024*1024*1024-alreadyUsed);
-  let plannedBytes=0;
-  const boundedFiles=files.filter(file=>{if(plannedBytes+file.size>remainingBytes)return false;plannedBytes+=file.size;return true;});
-  const rejected=selected.length-boundedFiles.length;
-  if (rejected) toast(`Пропущено файлов из-за пустого файла или лимита размера (512 МиБ на файл, 2 ГиБ на сессию): ${rejected}.`);
-  if (state.tracks.length + boundedFiles.length > 5000) { toast('Лимит Web Edition — 5000 треков в одной сессии.'); return; }
-  let added = 0;
-  const existing=new Set(state.tracks.map(track=>track.id));
-  for (const file of boundedFiles) {
-    let id;
-    try { id = await fingerprintFile(file); }
-    catch (error) { toast(error?.message || 'Не удалось проверить аудиофайл.'); return; }
+  const files = selected.filter(file => file.size > 0 && file.size <= 512 * 1024 * 1024);
+  const currentBytes = state.tracks.reduce((sum, track) => sum + (Number(track.size) || 0), 0); let planned = 0;
+  const bounded = files.filter(file => { if (planned + file.size > Math.max(0, 2 * 1024 * 1024 * 1024 - currentBytes)) return false; planned += file.size; return true; });
+  if (bounded.length !== selected.length) toast('Некоторые файлы пропущены из-за лимита: 512 МиБ на файл, 2 ГиБ суммарно.');
+  if (state.tracks.length + bounded.length > 5000) { toast('Лимит Web Edition — 5000 треков.'); return; }
+  const existing = new Set(state.tracks.map(track => track.id)); const addedTracks = [];
+  for (const file of bounded) {
+    let id; try { id = await fingerprintFile(file); } catch (error) { toast(error?.message || 'Не удалось проверить аудиофайл.'); return; }
     if (existing.has(id)) continue;
-    const title = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g,' ').trim() || file.name;
-    state.tracks.push({ id, name: file.name, title, artist: 'Неизвестный исполнитель', album: 'Локальный файл', file, size: file.size, lastModified: file.lastModified, duration: 0 });
-    existing.add(id); added++;
+    const title = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || file.name;
+    const track = { id, name: file.name, title, artist: 'Неизвестный исполнитель', album: 'Локальный файл', file, size: file.size, lastModified: file.lastModified, duration: 0, addedAt: Date.now() + addedTracks.length };
+    addedTracks.push(track); existing.add(id);
   }
-  render(); toast(added ? `Добавлено файлов: ${added}. Они остаются в этой вкладке.` : 'Выбранные файлы уже добавлены.');
+  state.tracks.push(...addedTracks); let stored = false;
+  if (addedTracks.length) { try { await library.putMany(addedTracks); stored = true; } catch (error) { toast('Не удалось сохранить файлы между запусками: ' + error.message); } }
+  if (!state.queueIds.length) state.queueIds = state.tracks.map(track => track.id);
+  render(); if (stored) toast('Добавлено и сохранено файлов: ' + addedTracks.length + '.'); else if (!addedTracks.length) toast('Выбранные файлы уже находятся в медиатеке.');
+}
+async function restoreLocalLibrary() {
+  try {
+    const restored = await library.list(); const existing = new Set(state.tracks.map(track => track.id));
+    const missing = restored.filter(track => !existing.has(track.id));
+    if (missing.length) { state.tracks.push(...missing); if (!state.queueIds.length) state.queueIds = state.tracks.map(track => track.id); render(); }
+  } catch (error) { toast('Локальная медиатека недоступна: ' + error.message + '. Музыка останется доступна до закрытия страницы.'); }
 }
 async function playTrack(id) {
   const index = state.tracks.findIndex(track => track.id === id); if (index < 0) return;
@@ -309,11 +320,52 @@ function stopPlayback() {
   state.currentId = null;
   render();
 }
+function currentQueueTracks() {
+  const source = state.queueIds.length ? state.queueIds : state.tracks.map(track => track.id);
+  const byId = new Map(state.tracks.map(track => [track.id, track]));
+  return source.map(id => byId.get(id)).filter(Boolean);
+}
+async function playFromCurrentList(id) {
+  const ids = visibleTracks().map(track => track.id);
+  state.queueIds = ids.length ? ids : state.tracks.map(track => track.id);
+  await playTrack(id);
+}
+function addToQueue(id) {
+  if (!state.tracks.some(track => track.id === id)) return;
+  if (state.queueIds.includes(id)) { toast('Трек уже находится в очереди.'); return; }
+  if (!state.queueIds.length) state.queueIds = state.tracks.map(track => track.id).filter(value => value !== id);
+  const current = state.queueIds.indexOf(state.currentId);
+  state.queueIds.splice(current >= 0 ? current + 1 : state.queueIds.length, 0, id);
+  render(); toast('Добавлено в очередь.');
+}
+function removeFromQueue(id) {
+  if (id === state.currentId) { toast('Нельзя убрать текущий трек из очереди.'); return; }
+  state.queueIds = state.queueIds.filter(value => value !== id); render();
+}
+function renderQueue() {
+  const queue = currentQueueTracks();
+  if (!queue.length) return '<div class="queue-empty">Очередь пока пуста. Добавь композиции кнопкой ＋.</div>';
+  return '<ol class="queue-list">' + queue.map(track => '<li class="queue-item ' + (track.id === state.currentId ? 'is-playing' : '') + '"><button class="queue-play" data-action="play-queued" data-id="' + escapeHtml(track.id) + '"><span class="queue-mark">♫</span><span><b>' + escapeHtml(track.title) + '</b><small>' + escapeHtml(track.artist) + '</small></span></button><button class="queue-remove" data-action="remove-queued" data-id="' + escapeHtml(track.id) + '" aria-label="Убрать из очереди"' + (track.id === state.currentId ? ' disabled' : '') + '>×</button></li>').join('') + '</ol>';
+}
+async function removeTrack(id) {
+  const track = state.tracks.find(item => item.id === id);
+  if (!track || !confirm('Удалить «' + track.title + '» из медиатеки? Исходный файл устройства не будет удалён.')) return;
+  if (state.currentId === id) stopPlayback();
+  state.tracks = state.tracks.filter(item => item.id !== id); state.queueIds = state.queueIds.filter(value => value !== id);
+  if (state.favorites.includes(id)) { state.favorites = state.favorites.filter(value => value !== id); writeLocal('favorites', state.favorites); persistCloud('favorites', state.favorites); }
+  let changed = false;
+  for (const playlist of state.playlists) { const next = playlist.trackIds.filter(value => value !== id); if (next.length !== playlist.trackIds.length) { playlist.trackIds = next; changed = true; } }
+  if (changed) { writeLocal('playlists', state.playlists); persistCloud('playlists', state.playlists); }
+  try { await library.remove(id); } catch (error) { toast('Ошибка удаления локальной записи: ' + error.message); }
+  render(); toast('Трек удалён из медиатеки. Файл на устройстве не затронут.');
+}
 function advance(direction) {
-  if (!state.tracks.length) return;
-  const current = state.tracks.findIndex(track => track.id === state.currentId);
-  const next = (current + direction + state.tracks.length) % state.tracks.length;
-  playTrack(state.tracks[next].id);
+  const queue = currentQueueTracks(); if (!queue.length) return;
+  if (direction < 0 && audio.getStatus().position > 3) { audio.seek(0); return; }
+  const current = queue.findIndex(track => track.id === state.currentId); let next;
+  if (direction > 0 && state.shuffle && queue.length > 1) { const choices = queue.filter(track => track.id !== state.currentId); next = choices[Math.floor(Math.random() * choices.length)]; }
+  else { const index = current < 0 ? (direction > 0 ? 0 : queue.length - 1) : (current + direction + queue.length) % queue.length; next = queue[index]; }
+  if (next) void playTrack(next.id);
 }
 function toggleFavorite(id) {
   state.favorites = state.favorites.includes(id) ? state.favorites.filter(value => value !== id) : [...state.favorites, id].slice(0,5000);
@@ -385,7 +437,12 @@ document.addEventListener('click', async event => {
   const page = event.target.closest('[data-page]'); if (page) { setPage(page.dataset.page); return; }
   const action = event.target.closest('[data-action]'); if (!action) return;
   const { action: name, id, key } = action.dataset;
-  if (name === 'play-track') await playTrack(id);
+  if (name === 'play-track') await playFromCurrentList(id);
+  else if (name === 'play-queued') await playTrack(id);
+  else if (name === 'queue-track') addToQueue(id);
+  else if (name === 'remove-queued') removeFromQueue(id);
+  else if (name === 'remove-track') await removeTrack(id);
+  else if (name === 'close-queue') $('#queue-dialog').close();
   else if (name === 'favorite') toggleFavorite(id);
   else if (name === 'create-playlist') createPlaylist();
   else if (name === 'rename-playlist') renamePlaylist(id);
@@ -413,6 +470,7 @@ document.addEventListener('click', async event => {
   else if (name === 'resolve-cloud-remote') resolveCloudConflict(key,'remote');
   else if (name === 'stop') stopPlayback();
   else if (name === 'repeat') { state.repeat=!state.repeat; audio.setRepeat(state.repeat); render(); }
+  else if (name === 'shuffle') { state.shuffle=!state.shuffle; render(); toast(state.shuffle?'Перемешивание включено.':'Перемешивание выключено.'); }
 });
 document.addEventListener('change', event => {
   if (event.target.matches('input[type="file"]')) { addFiles(event.target.files); event.target.value = ''; }
@@ -430,6 +488,8 @@ $('#account-button').addEventListener('click', () => setPage(state.user ? 'profi
 $('#search').addEventListener('input', event => { state.search = event.target.value; render(); const input=$('#search'); input.focus(); input.setSelectionRange(input.value.length,input.value.length); });
 $('#stop').addEventListener('click', stopPlayback);
 $('#repeat').addEventListener('click', () => { state.repeat=!state.repeat; audio.setRepeat(state.repeat); render(); });
+$('#shuffle').addEventListener('click', () => { state.shuffle=!state.shuffle; render(); toast(state.shuffle?'Перемешивание включено.':'Перемешивание выключено.'); });
+$('#queue-toggle').addEventListener('click', () => { if (!$('#queue-dialog').open) $('#queue-dialog').showModal(); });
 $('#play').addEventListener('click', async () => { if (!state.currentId) { const first=state.tracks[0]; if (first) await playTrack(first.id); return; } if (audio.getStatus().playing) audio.pause(); else await audio.resume().catch(error=>toast(error.message)); render(); });
 $('#prev').addEventListener('click', () => advance(-1)); $('#next').addEventListener('click', () => advance(1));
 $('#seek').addEventListener('input', event => { const duration=audio.getStatus().duration; if(duration>0)audio.seek(duration*Number(event.target.value)/1000); });
@@ -438,14 +498,15 @@ $('#volume').addEventListener('input', event => { audio.setVolume(event.target.v
 $('#volume').addEventListener('change', () => persistCloud('settings', state.settings));
 $('#mute').addEventListener('click', () => { const muted=!$('#audio').muted; $('#audio').muted=muted; $('#mute').textContent=muted?'×':'◖))'; $('#mute').setAttribute('aria-label',muted?'Включить звук':'Отключить звук'); });
 audio.on('timeupdate', () => { const status=audio.getStatus(); $('#seek').value=String(status.duration?status.position/status.duration*1000:0); $('#elapsed').textContent=formatTime(status.position); $('#duration').textContent=formatTime(status.duration); });
-audio.on('loadedmetadata', () => { const track=state.tracks.find(item=>item.id===state.currentId); if(track)track.duration=audio.getStatus().duration; render(); });
+audio.on('loadedmetadata', () => { const track=state.tracks.find(item=>item.id===state.currentId); if(track){track.duration=audio.getStatus().duration; void library.putMany([track]).catch(()=>{});} render(); });
 audio.on('play', render); audio.on('pause', render);
-audio.on('ended', () => { if (state.tracks.length > 1) advance(1); else { state.currentId=null; audio.stop(); render(); } });
+audio.on('ended', () => { if (currentQueueTracks().length > 1) advance(1); else { state.currentId=null; audio.stop(); render(); } });
 audio.on('error', () => toast('Браузер не смог декодировать этот файл. Попробуй другой формат.'));
 document.addEventListener('keydown', event => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==='k') { event.preventDefault(); $('#search').focus(); } if (event.key==='Escape' && $('#auth-dialog').open) $('#auth-dialog').close(); });
 window.addEventListener('pagehide', () => { state.playRequestId += 1; audio.destroy(); }, { once: true });
 
 applyTheme(); render();
+libraryRestorePromise = restoreLocalLibrary();
 const initialAuthGeneration = state.cloudLoadId;
 auth.restore().then(async user => {
   if (initialAuthGeneration !== state.cloudLoadId || state.authTransition) return;
