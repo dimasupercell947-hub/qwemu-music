@@ -24,7 +24,7 @@ function normalizeSettings(value) {
   return { theme: validThemes.includes(source.theme)?source.theme:'dark-red', volume:Number.isFinite(volume)?Math.max(0,Math.min(1,volume)):0.8, reducedMotion:source.reducedMotion===true };
 }
 const state = {
-  page: 'home', tracks: [], queueIds: [], shuffle: false, favorites: Array.isArray(savedFavorites)?savedFavorites.filter(value=>typeof value==='string').slice(0,5000):[],
+  page: 'home', tracks: [], queueIds: [], shuffle: false, libraryReady: false, persistedTrackIds: new Set(), favorites: Array.isArray(savedFavorites)?savedFavorites.filter(value=>typeof value==='string').slice(0,5000):[],
   playlists: Array.isArray(savedPlaylists)?savedPlaylists.filter(item=>item&&typeof item.id==='string'&&typeof item.name==='string'&&Array.isArray(item.trackIds)).slice(0,300):[],
   settings: normalizeSettings(savedSettings), settingsRevision: 0, repeat: false,
   currentId: null, playRequestId: 0, search: '', user: null, authMode: 'login', cloudReady: false, cloudLoadId: 0, authTransition: false, activePlaylist: null, toastTimer: null,
@@ -330,15 +330,25 @@ async function addFiles(fileList) {
     addedTracks.push(track); existing.add(id);
   }
   state.tracks.push(...addedTracks); let stored = false;
-  if (addedTracks.length) { try { await library.putMany(addedTracks); stored = true; } catch (error) { toast('Не удалось сохранить файлы между запусками: ' + error.message); } }
+  if (addedTracks.length) {
+    try {
+      await library.putMany(addedTracks);
+      state.libraryReady = true;
+      for (const track of addedTracks) state.persistedTrackIds.add(track.id);
+      stored = true;
+    } catch (error) { toast('Не удалось сохранить файлы между запусками: ' + error.message); }
+  }
   render(); if (stored) toast('Добавлено и сохранено файлов: ' + addedTracks.length + '.'); else if (!addedTracks.length) toast('Выбранные файлы уже находятся в медиатеке.');
 }
 async function restoreLocalLibrary() {
   try {
-    const restored = await library.list(); const existing = new Set(state.tracks.map(track => track.id));
+    const restored = await library.list();
+    state.libraryReady = true;
+    for (const track of restored) state.persistedTrackIds.add(track.id);
+    const existing = new Set(state.tracks.map(track => track.id));
     const missing = restored.filter(track => !existing.has(track.id));
     if (missing.length) { state.tracks.push(...missing); render(); }
-  } catch (error) { toast('Локальная медиатека недоступна: ' + error.message + '. Музыка останется доступна до закрытия страницы.'); }
+  } catch (error) { state.libraryReady = false; toast('Локальная медиатека недоступна: ' + error.message + '. Музыка останется доступна до закрытия страницы.'); }
 }
 async function playTrack(id) {
   const index = state.tracks.findIndex(track => track.id === id); if (index < 0) return;
@@ -351,7 +361,7 @@ async function playTrack(id) {
     const duration = audio.getStatus().duration;
     if (Number.isFinite(duration) && duration > 0) {
       track.duration = duration;
-      void library.putMany([track]).catch(error => toast('Не удалось сохранить длительность трека: ' + error.message));
+      void library.putMany([track]).then(() => { state.libraryReady = true; state.persistedTrackIds.add(id); }).catch(error => toast('Не удалось сохранить длительность трека: ' + error.message));
     }
     $('#duration').textContent = formatTime(duration);
     render();
@@ -399,14 +409,32 @@ function renderQueue() {
 async function removeTrack(id) {
   const track = state.tracks.find(item => item.id === id);
   if (!track || !confirm('Удалить «' + track.title + '» из медиатеки? Исходный файл устройства не будет удалён.')) return;
+  if (state.persistedTrackIds.has(id) || !state.libraryReady) {
+    try {
+      await library.remove(id);
+      state.libraryReady = true;
+      state.persistedTrackIds.delete(id);
+    } catch (error) {
+      toast('Не удалось удалить запись из IndexedDB. Трек и его метаданные оставлены без изменений: ' + error.message);
+      return;
+    }
+  }
   if (state.currentId === id) stopPlayback();
-  state.tracks = state.tracks.filter(item => item.id !== id); state.queueIds = state.queueIds.filter(value => value !== id);
-  if (state.favorites.includes(id)) { state.favorites = state.favorites.filter(value => value !== id); writeLocal('favorites', state.favorites); persistCloud('favorites', state.favorites); }
+  state.tracks = state.tracks.filter(item => item.id !== id);
+  state.queueIds = state.queueIds.filter(value => value !== id);
+  if (state.favorites.includes(id)) {
+    state.favorites = state.favorites.filter(value => value !== id);
+    writeLocal('favorites', state.favorites);
+    persistCloud('favorites', state.favorites);
+  }
   let changed = false;
-  for (const playlist of state.playlists) { const next = playlist.trackIds.filter(value => value !== id); if (next.length !== playlist.trackIds.length) { playlist.trackIds = next; changed = true; } }
+  for (const playlist of state.playlists) {
+    const next = playlist.trackIds.filter(value => value !== id);
+    if (next.length !== playlist.trackIds.length) { playlist.trackIds = next; changed = true; }
+  }
   if (changed) { writeLocal('playlists', state.playlists); persistCloud('playlists', state.playlists); }
-  try { await library.remove(id); } catch (error) { toast('Ошибка удаления локальной записи: ' + error.message); }
-  render(); toast('Трек удалён из медиатеки. Файл на устройстве не затронут.');
+  render();
+  toast('Трек удалён из медиатеки. Файл на устройстве не затронут.');
 }
 function advance(direction) {
   if (!state.queueIds.length) {

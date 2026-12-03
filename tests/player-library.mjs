@@ -11,9 +11,11 @@ assert.match(main, /function addToQueue\(id\)[\s\S]*state\.queueIds = \[id\]/, '
 assert.match(main, /function configureMediaSession\(\)[\s\S]*setActionHandler/, 'Media Session должен регистрировать системные действия');
 assert.match(main, /seekto: details =>/, 'Media Session должен поддерживать системную перемотку');
 assert.match(main, /state.currentId = id;[\\s\\S]*const duration = audio.getStatus\\(\\)\\.duration;[\\s\\S]*library\\.putMany\\(\\[track\\]\\)/, 'Длительность должна сохраняться после успешной загрузки текущего трека');
-assert.match(main, /audio\\.on\\('loadedmetadata', \\(\\) => \\{ const status=audio\\.getStatus\\(\\);/, 'loadedmetadata не должен сохранять длительность по устаревшему currentId');
-assert.doesNotMatch(main, /loadedmetadata[^\\n]*library\\.putMany/, 'loadedmetadata handler не должен писать duration в предыдущий трек');
+assert.ok(main.includes("audio.on('loadedmetadata', () => { const status=audio.getStatus();"), 'loadedmetadata должен обновлять только индикацию длительности');
+assert.doesNotMatch(main, /loadedmetadata[^\n]*library\.putMany/, 'loadedmetadata handler не должен писать duration в предыдущий трек');
 assert.match(library, /if \(settled\) \{ database\.close\(\); return; \}/, 'Позднее открытие IDB после onblocked должно закрывать соединение');
+assert.match(main, /await library\.remove\(id\);[\s\S]*Не удалось удалить запись из IndexedDB[\s\S]*return;[\s\S]*state\.tracks = state\.tracks\.filter/, 'Ошибка IndexedDB удаления должна останавливать удаление метаданных');
+assert.match(main, /persistedTrackIds: new Set\(\)/, 'Нужен учёт файлов, реально сохранённых в IndexedDB');
 assert.match(library, /indexedDB\.open\(DB_NAME, DB_VERSION\)/); assert.match(library, /createObjectStore\(STORE, \{ keyPath: 'id' \}\)/); assert.match(library, /objectStore\(STORE\)\.put\(record\)/); assert.match(library, /objectStore\(STORE\)\.delete\(id\)/);
 assert.match(css, /\.queue-dialog/);
 console.log('QWEMU Web 1.5.0 local library/player static regression checks: PASS');
