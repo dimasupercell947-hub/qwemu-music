@@ -1,7 +1,7 @@
 {
   "name": "qwemu-music-cloudflare",
   "private": true,
-  "version": "1.4.0",
+  "version": "1.5.0",
   "type": "module",
   "scripts": {
     "build": "wrangler pages functions build --outdir=./dist/worker/",
@@ -11,7 +11,7 @@
     "db:migrate:local": "wrangler d1 migrations apply qwemu-web --local",
     "db:migrate:remote": "wrangler d1 migrations apply qwemu-web --remote",
     "test": "node tests/smoke.mjs",
-    "check": "npm run build && node --check dist/worker/index.js && node --check \"functions/api/[[path]].js\" && node --check public/assets/main.js && node --check public/assets/api-adapter.js && node --check public/assets/auth-adapter.js && node --check public/assets/audio-adapter.js && node --check scripts/dev.mjs && node --check scripts/check-deploy.mjs && node --check scripts/prepare-deploy.mjs && node --check scripts/check-cloudflare.mjs && node --check tests/smoke.mjs && node --check tests/unit.mjs && node --check tests/integration.mjs && node tests/smoke.mjs && node tests/unit.mjs && wrangler deploy --dry-run",
+    "check": "npm run build && node --check dist/worker/index.js && node --check \"functions/api/[[path]].js\" && node --check public/assets/main.js && node --check public/assets/api-adapter.js && node --check public/assets/auth-adapter.js && node --check public/assets/audio-adapter.js && node --check public/assets/library-adapter.js && node --check scripts/dev.mjs && node --check scripts/check-deploy.mjs && node --check scripts/prepare-deploy.mjs && node --check scripts/check-cloudflare.mjs && node --check tests/smoke.mjs && node --check tests/unit.mjs && node --check tests/player-library.mjs && node --check tests/integration.mjs && node tests/smoke.mjs && node tests/unit.mjs && node tests/player-library.mjs && wrangler deploy --dry-run",
     "test:integration": "node tests/integration.mjs",
     "test:ci": "npm run check && npm run test:integration"
   },

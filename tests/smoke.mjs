@@ -12,6 +12,8 @@ assert.match(html, /<html lang="ru">/i, 'Документ должен имет�
 assert.match(html, /assets\/main\.js/, 'Не подключён основной JS');
 assert.match(html, /assets\/app\.css/, 'Не подключены основные стили');
 assert.match(html, /id="audio"/, 'Не найден HTML audio element');
+assert.match(html, /data-page="search"/, 'Не добавлена отдельная страница поиска');
+assert.match(html, /id="queue-toggle"/, 'Не добавлена кнопка очереди');
 
 for (const asset of [...html.matchAll(/(?:src|href)="\.\/([^"?#]+)"/g)].map(x => `public/${x[1]}`)) {
   assert.equal(await exists(asset), true, `Отсутствует локальный ресурс: ${asset}`);
@@ -19,6 +21,8 @@ for (const asset of [...html.matchAll(/(?:src|href)="\.\/([^"?#]+)"/g)].map(x =>
 
 const browserAudio = await read('public/assets/audio-adapter.js');
 assert.match(browserAudio, /export class BrowserAudioAdapter/, 'Не найден браузерный аудиоадаптер');
+const localLibrary = await read('public/assets/library-adapter.js');
+assert.match(localLibrary, /export class LocalLibraryAdapter/, 'Не найден адаптер локальной медиатеки');
 assert.doesNotMatch(browserAudio, /DesktopAudioAdapter|__TAURI__|invoke\(['"]audio_/, 'Cloudflare frontend не должен содержать Desktop/Tauri audio bridge');
 
 const main = await read('public/assets/main.js');
