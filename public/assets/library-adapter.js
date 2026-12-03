@@ -56,6 +56,8 @@ export class LocalLibraryAdapter {
     if (!this.indexedDB) return Promise.reject(new Error('IndexedDB недоступен в этом браузере или приватном режиме.'));
     if (this.databasePromise) return this.databasePromise;
     this.databasePromise = new Promise((resolve, reject) => {
+      let settled = false;
+      const rejectOnce = error => { if (settled) return; settled = true; reject(error); };
       const request = this.indexedDB.open(DB_NAME, DB_VERSION);
       request.onupgradeneeded = () => {
         const database = request.result;
@@ -66,11 +68,13 @@ export class LocalLibraryAdapter {
       };
       request.onsuccess = () => {
         const database = request.result;
+        if (settled) { database.close(); return; }
+        settled = true;
         database.onversionchange = () => { database.close(); this.databasePromise = null; };
         resolve(database);
       };
-      request.onerror = () => reject(request.error || new Error('Не удалось открыть локальную медиатеку.'));
-      request.onblocked = () => reject(new Error('База занята другой вкладкой QWEMU. Закрой её и повтори.'));
+      request.onerror = () => rejectOnce(request.error || new Error('Не удалось открыть локальную медиатеку.'));
+      request.onblocked = () => rejectOnce(new Error('База занята другой вкладкой QWEMU. Закрой её и повтори.'));
     }).catch(error => { this.databasePromise = null; throw error; });
     return this.databasePromise;
   }

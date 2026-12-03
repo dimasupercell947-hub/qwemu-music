@@ -5,6 +5,12 @@ const pkg = JSON.parse(read('package.json')); const html = read('public/index.ht
 assert.equal(pkg.version, '1.5.0');
 assert.match(html, /data-page="search"/); assert.match(html, /id="shuffle"/); assert.match(html, /id="queue-toggle"/); assert.match(html, /id="queue-dialog"/);
 assert.match(main, /new LocalLibraryAdapter\(\)/); assert.match(main, /library\.putMany\(addedTracks\)/); assert.match(main, /library\.list\(\)/); assert.match(main, /function addToQueue\(/); assert.match(main, /function removeTrack\(/); assert.match(main, /function renderQueue\(/); assert.match(main, /state\.shuffle/);
+assert.match(main, /state\.search\.trim\(\)\) state\.page = 'search'/, 'Глобальный поиск должен открывать страницу результатов');
+assert.match(main, /function currentQueueTracks\(\)[\s\S]*return state\.queueIds\.map/, 'Очередь не должна автоматически содержать всю медиатеку');
+assert.match(main, /function addToQueue\(id\)[\s\S]*state\.queueIds = \[id\]/, 'Первое добавление должно создать очередь из одного трека');
+assert.match(main, /function configureMediaSession\(\)[\s\S]*setActionHandler/, 'Media Session должен регистрировать системные действия');
+assert.match(main, /seekto: details =>/, 'Media Session должен поддерживать системную перемотку');
+assert.match(library, /if \(settled\) \{ database\.close\(\); return; \}/, 'Позднее открытие IDB после onblocked должно закрывать соединение');
 assert.match(library, /indexedDB\.open\(DB_NAME, DB_VERSION\)/); assert.match(library, /createObjectStore\(STORE, \{ keyPath: 'id' \}\)/); assert.match(library, /objectStore\(STORE\)\.put\(record\)/); assert.match(library, /objectStore\(STORE\)\.delete\(id\)/);
 assert.match(css, /\.queue-dialog/);
 console.log('QWEMU Web 1.5.0 local library/player static regression checks: PASS');
