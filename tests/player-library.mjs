@@ -10,7 +10,11 @@ assert.match(main, /function currentQueueTracks\(\)[\s\S]*return state\.queueIds
 assert.match(main, /function addToQueue\(id\)[\s\S]*state\.queueIds = \[id\]/, 'Первое добавление должно создать очередь из одного трека');
 assert.match(main, /function configureMediaSession\(\)[\s\S]*setActionHandler/, 'Media Session должен регистрировать системные действия');
 assert.match(main, /seekto: details =>/, 'Media Session должен поддерживать системную перемотку');
-assert.match(main, /state.currentId = id;[\\s\\S]*const duration = audio.getStatus\\(\\)\\.duration;[\\s\\S]*library\\.putMany\\(\\[track\\]\\)/, 'Длительность должна сохраняться после успешной загрузки текущего трека');
+const playTrackStart = main.indexOf('async function playTrack(id) {');
+const playTrackEnd = main.indexOf('function stopPlayback()', playTrackStart);
+const playTrackSource = main.slice(playTrackStart, playTrackEnd);
+assert.ok(playTrackSource.indexOf('state.currentId = id;') < playTrackSource.indexOf('const duration = audio.getStatus().duration;'), 'Трек должен стать активным до сохранения duration');
+assert.ok(playTrackSource.includes('library.putMany([track])'), 'Длительность должна сохраняться для трека, который успешно начал воспроизводиться');
 assert.ok(main.includes("audio.on('loadedmetadata', () => { const status=audio.getStatus();"), 'loadedmetadata должен обновлять только индикацию длительности');
 assert.doesNotMatch(main, /loadedmetadata[^\n]*library\.putMany/, 'loadedmetadata handler не должен писать duration в предыдущий трек');
 assert.match(library, /if \(settled\) \{ database\.close\(\); return; \}/, 'Позднее открытие IDB после onblocked должно закрывать соединение');
